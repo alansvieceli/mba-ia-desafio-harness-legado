@@ -56,11 +56,33 @@ function testes() {
   }
 }
 
+// Um único cruzamento do grafo de imports atende todas as regras de .dependency-cruiser.cjs.
+let cruzamento
+function grafo(regra) {
+  const args = ['node_modules/dependency-cruiser/bin/dependency-cruiser.mjs', 'api', 'web']
+  cruzamento ??= node([...args, '--config', '.dependency-cruiser.cjs', '--output-type', 'json'])
+  const { status, stdout, saida } = cruzamento
+  if (status !== 0) return { status, saida, arquivos: [] }
+  const violacoes = JSON.parse(stdout).summary.violations.filter((v) => v.rule.name === regra)
+  // Num ciclo, cada ciclo vem uma vez só: todos os arquivos dele entram na lista.
+  const cadeias = violacoes.map((v) => [v.from, ...(v.cycle?.map((c) => c.name) ?? [v.to])])
+  return {
+    status,
+    saida: cadeias.map((c) => c.join(' -> ')).join('\n'),
+    arquivos: violacoes.flatMap((v) => [v.from, ...(v.cycle?.map((c) => c.name) ?? [])]),
+  }
+}
+
 const etapas = [
   { id: 'G1', nome: 'G1 tipos (api)', rodar: () => tipos('api') },
   { id: 'G1', nome: 'G1 tipos (web)', rodar: () => tipos('web') },
   { id: 'G2', nome: 'G2 lint', rodar: lint },
   { id: 'G3', nome: 'G3 testes unitários', rodar: testes },
+  { id: 'G4', nome: 'G4 HTTP sem acesso ao banco', rodar: () => grafo('G4') },
+  { id: 'G6', nome: 'G6 serviços sem HTTP', rodar: () => grafo('G6') },
+  { id: 'G7', nome: 'G7 openai só nas integrações', rodar: () => grafo('G7') },
+  { id: 'G8', nome: 'G8 front sem imports da API', rodar: () => grafo('G8') },
+  { id: 'G9', nome: 'G9 sem import circular', rodar: () => grafo('G9') },
 ]
 
 const pedidas = process.argv.slice(2)
