@@ -1,0 +1,3 @@
+{
+  "entry": ["src/main.ts", "src/jobs/triage-worker.ts", "prisma/seed.ts"]
+}

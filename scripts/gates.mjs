@@ -3,7 +3,7 @@
 // Uso: npm run gates            (todas)
 //      npm run gates G1 G2      (só as regras pedidas)
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -56,6 +56,61 @@ function testes() {
   }
 }
 
+// G5 é uma varredura de texto (vale também para comentários): acesso direto ou por
+// colchetes, desestruturação, apelido e, na API, imports do módulo "process" que
+// entregam o ambiente ou o próprio objeto com outro nome.
+const LEITURAS_DE_AMBIENTE = {
+  'api/src': [
+    /\bprocess(?:['"`]\s*\])?\s*!?\s*(?:(?:\?\.|\.)\s*env\b|(?:\?\.\s*)?\[\s*['"`]env['"`]\s*\])/g,
+    /(?<![=!<>])=\s*(?:(?:globalThis|global)\s*(?:(?:\?\.|\.)\s*process\b|(?:\?\.\s*)?\[\s*['"`]process['"`]\s*\])|process\b)(?!\s*!?\s*(?:\?\.|\.|\[|\())/g,
+    /\bprocess\b[^;=]*\}\s*=\s*(?:globalThis|global)\b/g,
+    /\b(?:import|export)\b[^;'"]*\benv\b[^;'"]*\bfrom\s*['"](?:node:)?process['"]/g,
+    /\bimport\s+(?:\*\s*as\s+)?(?!process\b)\w+\s+from\s*['"](?:node:)?process['"]/g,
+    /\b(?:import|require)\s*\(\s*['"`](?:node:)?process['"`]\s*\)/g,
+  ],
+  'web/src': [
+    /\bimport\s*\.\s*meta\s*!?\s*(?:(?:\?\.|\.)\s*env\b|(?:\?\.\s*)?\[\s*['"`]env['"`]\s*\])/g,
+    /(?<![=!<>])=\s*import\s*\.\s*meta\b(?!\s*!?\s*(?:\?\.|\.|\[))/g,
+  ],
+}
+
+// A única exceção é a pasta que define a regra: config/ na raiz de cada src.
+function ambiente() {
+  const achados = Object.entries(LEITURAS_DE_AMBIENTE).flatMap(([pasta, padroes]) =>
+    readdirSync(join(raiz, pasta), { recursive: true })
+      .filter((nome) => /\.[cm]?[jt]sx?$/.test(nome) && !nome.startsWith('config/'))
+      .flatMap((nome) => {
+        const arquivo = `${pasta}/${nome}`
+        const texto = readFileSync(join(raiz, arquivo), 'utf8')
+        return padroes
+          .flatMap((padrao) => [...texto.matchAll(padrao)])
+          .map((m) => ({ arquivo, linha: texto.slice(0, m.index).split('\n').length }))
+      }),
+  )
+  return {
+    status: achados.length > 0 ? 1 : 0,
+    saida: achados.map((a) => `${a.arquivo}:${a.linha} leitura de ambiente fora de config/`).join('\n'),
+    arquivos: achados.map((a) => a.arquivo),
+  }
+}
+
+// Arquivo, export (inclusive de tipo) e dependência sem uso; as entradas de cada pacote
+// estão no knip.json dele. Para export e dependência, a linha traz também o nome.
+function semUso(pacote) {
+  const tipos = ['files', 'exports', 'types', 'dependencies', 'devDependencies', 'optionalPeerDependencies']
+  const args = ['node_modules/knip/bin/knip.js', '--directory', pacote, '--reporter', 'json']
+  const { status, stdout, saida } = node([...args, '--include', tipos.join(',')])
+  // 0 = limpo, 1 = achados; outro código é falha do próprio knip.
+  if (status !== 0 && status !== 1) return { status, saida, arquivos: [] }
+  const arquivos = JSON.parse(stdout).issues.flatMap((item) => {
+    const arquivo = caminho(item.file, join(raiz, pacote))
+    return tipos.flatMap((tipo) =>
+      (item[tipo] ?? []).map((achado) => (tipo === 'files' ? arquivo : `${arquivo} ${achado.name}`)),
+    )
+  })
+  return { status, saida: arquivos.join('\n'), arquivos }
+}
+
 // Um único cruzamento do grafo de imports atende todas as regras de .dependency-cruiser.cjs.
 let cruzamento
 function grafo(regra) {
@@ -79,10 +134,13 @@ const etapas = [
   { id: 'G2', nome: 'G2 lint', rodar: lint },
   { id: 'G3', nome: 'G3 testes unitários', rodar: testes },
   { id: 'G4', nome: 'G4 HTTP sem acesso ao banco', rodar: () => grafo('G4') },
+  { id: 'G5', nome: 'G5 ambiente só em config/', rodar: ambiente },
   { id: 'G6', nome: 'G6 serviços sem HTTP', rodar: () => grafo('G6') },
   { id: 'G7', nome: 'G7 openai só nas integrações', rodar: () => grafo('G7') },
   { id: 'G8', nome: 'G8 front sem imports da API', rodar: () => grafo('G8') },
   { id: 'G9', nome: 'G9 sem import circular', rodar: () => grafo('G9') },
+  { id: 'G10', nome: 'G10 sem código morto (api)', rodar: () => semUso('api') },
+  { id: 'G10', nome: 'G10 sem código morto (web)', rodar: () => semUso('web') },
 ]
 
 const pedidas = process.argv.slice(2)
