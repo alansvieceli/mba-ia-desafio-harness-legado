@@ -1,0 +1,91 @@
+// Comando único de gates: roda todas as etapas, mesmo que uma falhe, e termina com
+// uma linha "G<n> <arquivo>" por violação.
+// Uso: npm run gates            (todas)
+//      npm run gates G1 G2      (só as regras pedidas)
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const raiz = fileURLToPath(new URL('..', import.meta.url))
+const caminho = (arquivo, base = raiz) => relative(raiz, resolve(base, arquivo))
+
+// Cada ferramenta roda pelo próprio script de entrada, com o mesmo Node deste processo.
+function node(args, cwd = raiz) {
+  const r = spawnSync(process.execPath, args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  if (r.error) throw r.error
+  return { status: r.status, stdout: r.stdout, saida: r.stdout + r.stderr }
+}
+
+function tipos(pacote) {
+  const cwd = join(raiz, pacote)
+  const { status, saida } = node(['node_modules/typescript/bin/tsc', '--noEmit', '--pretty', 'false', '-p', '.'], cwd)
+  const erros = saida.matchAll(/^(.+?)\(\d+,\d+\): error TS\d+/gm)
+  return { status, saida, arquivos: [...erros].map((m) => caminho(m[1], cwd)) }
+}
+
+function lint() {
+  const args = ['node_modules/eslint/bin/eslint.js', 'api', 'web', '--max-warnings', '0', '--format', 'json']
+  const { status, stdout, saida } = node(args)
+  // 0 = limpo, 1 = problemas de lint; outro código é falha do próprio ESLint.
+  if (status !== 0 && status !== 1) return { status, saida, arquivos: [] }
+  const comProblema = JSON.parse(stdout).filter((r) => r.errorCount + r.warningCount > 0)
+  return {
+    status,
+    saida: comProblema
+      .flatMap((r) => r.messages.map((m) => `${caminho(r.filePath)}:${m.line}:${m.column} ${m.message} (${m.ruleId})`))
+      .join('\n'),
+    arquivos: comProblema.map((r) => caminho(r.filePath)),
+  }
+}
+
+function testes() {
+  const pasta = mkdtempSync(join(tmpdir(), 'gates-'))
+  try {
+    const relatorio = join(pasta, 'vitest.json')
+    // O relatório "default" explica a falha para quem lê; o "json" dá os arquivos.
+    const reporters = ['--reporter=default', '--reporter=json', `--outputFile.json=${relatorio}`]
+    const { status, saida } = node(['node_modules/vitest/vitest.mjs', 'run', ...reporters], join(raiz, 'api'))
+    if (!existsSync(relatorio)) return { status: status || 1, saida, arquivos: [] }
+    const { testResults } = JSON.parse(readFileSync(relatorio, 'utf8'))
+    const falhas = testResults.filter((r) => r.status === 'failed')
+    return { status, saida, arquivos: falhas.map((f) => caminho(f.name)) }
+  } finally {
+    rmSync(pasta, { recursive: true, force: true })
+  }
+}
+
+const etapas = [
+  { id: 'G1', nome: 'G1 tipos (api)', rodar: () => tipos('api') },
+  { id: 'G1', nome: 'G1 tipos (web)', rodar: () => tipos('web') },
+  { id: 'G2', nome: 'G2 lint', rodar: lint },
+  { id: 'G3', nome: 'G3 testes unitários', rodar: testes },
+]
+
+const pedidas = process.argv.slice(2)
+const desconhecidas = pedidas.filter((id) => !etapas.some((e) => e.id === id))
+if (desconhecidas.length > 0) {
+  console.error(`Regra desconhecida: ${desconhecidas.join(', ')}`)
+  process.exit(2)
+}
+
+const violacoes = []
+for (const etapa of etapas.filter((e) => pedidas.length === 0 || pedidas.includes(e.id))) {
+  console.log(`== ${etapa.nome}`)
+  try {
+    const { status, saida, arquivos } = etapa.rodar()
+    if (saida.trim()) console.log(saida.trim())
+    if (status !== 0 && arquivos.length === 0) {
+      throw new Error(`Saída com código ${status} sem nenhum arquivo identificado.`)
+    }
+    violacoes.push(...arquivos.map((arquivo) => `${etapa.id} ${arquivo}`))
+  } catch (erro) {
+    console.log(erro.message)
+    violacoes.push(`GATES ${etapa.nome} falhou ao executar`)
+  }
+}
+
+const lista = [...new Set(violacoes)].sort()
+console.log(lista.length > 0 ? `\nViolações:\n${lista.join('\n')}` : '\nGates OK')
+process.exitCode = lista.length > 0 ? 1 : 0
