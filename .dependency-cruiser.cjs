@@ -17,9 +17,9 @@ module.exports = {
     ),
     regra(
       'G6',
-      'api/src/services/ não importa express, multer nem api/src/http/',
+      'api/src/services/ não importa express (nem os tipos de express-serve-static-core), multer nem api/src/http/',
       { path: '^api/src/services/' },
-      { path: ['^api/src/http/', pacote('express|multer')] },
+      { path: ['^api/src/http/', pacote('express|express-serve-static-core|multer')] },
     ),
     regra(
       'G7',

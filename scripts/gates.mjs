@@ -5,8 +5,9 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { stripVTControlCharacters } from 'node:util'
 
 const raiz = fileURLToPath(new URL('..', import.meta.url))
 const caminho = (arquivo, base = raiz) => relative(raiz, resolve(base, arquivo))
@@ -46,49 +47,63 @@ function testes() {
     const relatorio = join(pasta, 'vitest.json')
     // O relatório "default" explica a falha para quem lê; o "json" dá os arquivos.
     const reporters = ['--reporter=default', '--reporter=json', `--outputFile.json=${relatorio}`]
-    const { status, saida } = node(['node_modules/vitest/vitest.mjs', 'run', ...reporters], join(raiz, 'api'))
+    const api = join(raiz, 'api')
+    const { status, saida } = node(['node_modules/vitest/vitest.mjs', 'run', ...reporters], api)
     if (!existsSync(relatorio)) return { status: status || 1, saida, arquivos: [] }
     const { testResults } = JSON.parse(readFileSync(relatorio, 'utf8'))
-    const falhas = testResults.filter((r) => r.status === 'failed')
-    return { status, saida, arquivos: falhas.map((f) => caminho(f.name)) }
+    const falhas = testResults.filter((r) => r.status === 'failed').map((r) => caminho(r.name))
+    // Erro não tratado (rejeição solta, exceção num timer) não reprova arquivo no relatório
+    // "json": o arquivo de origem só aparece no texto do relatório "default".
+    const origens = stripVTControlCharacters(saida).matchAll(/This error originated in "(.+?)" test file/g)
+    return { status, saida, arquivos: [...falhas, ...[...origens].map((m) => caminho(m[1], api))] }
   } finally {
     rmSync(pasta, { recursive: true, force: true })
   }
 }
 
 // G5 é uma varredura de texto (vale também para comentários): acesso direto ou por
-// colchetes, desestruturação, apelido e, na API, imports do módulo "process" que
-// entregam o ambiente ou o próprio objeto com outro nome.
+// colchetes (inclusive entre parênteses ou com cast), desestruturação, apelido e, na API,
+// imports do módulo "process" que entregam o ambiente ou o próprio objeto com outro nome.
 const LEITURAS_DE_AMBIENTE = {
   'api/src': [
-    /\bprocess(?:['"`]\s*\])?\s*!?\s*(?:(?:\?\.|\.)\s*env\b|(?:\?\.\s*)?\[\s*['"`]env['"`]\s*\])/g,
+    /\bprocess(?:['"`]\s*\])?(?:(?:\s+(?:as|satisfies)\s[^()]*?)?\s*\))*\s*!?\s*(?:(?:\?\.|\.)\s*env\b|(?:\?\.\s*)?\[\s*['"`]env['"`]\s*\])/g,
     /(?<![=!<>])=\s*(?:(?:globalThis|global)\s*(?:(?:\?\.|\.)\s*process\b|(?:\?\.\s*)?\[\s*['"`]process['"`]\s*\])|process\b)(?!\s*!?\s*(?:\?\.|\.|\[|\())/g,
     /\bprocess\b[^;=]*\}\s*=\s*(?:globalThis|global)\b/g,
     /\b(?:import|export)\b[^;'"]*\benv\b[^;'"]*\bfrom\s*['"](?:node:)?process['"]/g,
     /\bimport\s+(?:\*\s*as\s+)?(?!process\b)\w+\s+from\s*['"](?:node:)?process['"]/g,
+    /\bimport\s+(?!process\b|type\b)\w+\s*,[^;'"]*from\s*['"](?:node:)?process['"]/g,
+    /\bdefault\s+as\s+(?!process\b)\w+[^;'"]*from\s*['"](?:node:)?process['"]/g,
     /\b(?:import|require)\s*\(\s*['"`](?:node:)?process['"`]\s*\)/g,
   ],
   'web/src': [
-    /\bimport\s*\.\s*meta\s*!?\s*(?:(?:\?\.|\.)\s*env\b|(?:\?\.\s*)?\[\s*['"`]env['"`]\s*\])/g,
+    /\bimport\s*\.\s*meta(?:(?:\s+(?:as|satisfies)\s[^()]*?)?\s*\))*\s*!?\s*(?:(?:\?\.|\.)\s*env\b|(?:\?\.\s*)?\[\s*['"`]env['"`]\s*\])/g,
     /(?<![=!<>])=\s*import\s*\.\s*meta\b(?!\s*!?\s*(?:\?\.|\.|\[))/g,
   ],
 }
 
-// G11, também textual: host local seguido de número de porta, ou caminho em /tmp/, valem
+// G11, também textual: host local seguido de número de porta, ou o diretório /tmp, valem
 // para uma única cópia do projeto.
-const ENDERECOS_FIXOS = [/(?:localhost|127\.0\.0\.1|0\.0\.0\.0):\d{2,5}|\/tmp\//g]
+const ENDERECOS_FIXOS = [
+  /(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):\d{2,5}|(?<![\w.-])(?:\/var)?\/tmp(?![\w.-])/g,
+]
+
+function linhaDe(texto, indice) {
+  return texto.slice(0, indice).split('\n').length
+}
 
 // Procura os padrões de cada pasta nos arquivos de código dela, menos os isentos.
 function varredura(padroesPorPasta, motivo, isento = () => false) {
   const achados = Object.entries(padroesPorPasta).flatMap(([pasta, padroes]) =>
-    readdirSync(join(raiz, pasta), { recursive: true })
-      .filter((nome) => /\.[cm]?[jt]sx?$/.test(nome) && !isento(nome))
-      .flatMap((nome) => {
-        const arquivo = `${pasta}/${nome}`
+    readdirSync(join(raiz, pasta), { recursive: true, withFileTypes: true })
+      // Uma pasta pode ter nome com extensão de código: só arquivos são lidos.
+      .filter((e) => e.isFile() && /\.[cm]?[jt]sx?$/.test(e.name))
+      .map((e) => caminho(join(e.parentPath, e.name)))
+      .filter((arquivo) => !isento(relative(pasta, arquivo)))
+      .flatMap((arquivo) => {
         const texto = readFileSync(join(raiz, arquivo), 'utf8')
         return padroes
           .flatMap((padrao) => [...texto.matchAll(padrao)])
-          .map((m) => ({ arquivo, linha: texto.slice(0, m.index).split('\n').length }))
+          .map((m) => ({ arquivo, linha: linhaDe(texto, m.index) }))
       }),
   )
   return {
@@ -109,9 +124,13 @@ const enderecos = () =>
 // Arquivo, export (inclusive de tipo) e dependência sem uso; as entradas de cada pacote
 // estão no knip.json dele. Para export e dependência, a linha traz também o nome.
 function semUso(pacote) {
-  const tipos = ['files', 'exports', 'types', 'dependencies', 'devDependencies', 'optionalPeerDependencies']
-  const args = ['node_modules/knip/bin/knip.js', '--directory', pacote, '--reporter', 'json']
-  const { status, stdout, saida } = node([...args, '--include', tipos.join(',')])
+  const tipos = ['files', 'exports', 'types', 'dependencies', 'devDependencies']
+  // --no-gitignore: o "dist" do .gitignore esconderia também uma pasta dist dentro de src;
+  // o build na raiz do pacote sai pelo "project" do knip.json.
+  const args = ['node_modules/knip/bin/knip.js', '--directory', pacote, '--reporter', 'json', '--no-gitignore']
+  // O knip junta a "dependencies" os peers opcionais referenciados, que não são sem uso.
+  const filtro = ['--include', tipos.join(','), '--exclude', 'optionalPeerDependencies']
+  const { status, stdout, saida } = node([...args, ...filtro])
   // 0 = limpo, 1 = achados; outro código é falha do próprio knip.
   if (status !== 0 && status !== 1) return { status, saida, arquivos: [] }
   const arquivos = JSON.parse(stdout).issues.flatMap((item) => {
@@ -140,6 +159,41 @@ function grafo(regra) {
   }
 }
 
+// Primeiro argumento de import.meta.glob: um literal ou uma lista deles.
+const CHAMADAS_GLOB =
+  /\bimport\s*\.\s*meta\s*\.\s*glob\s*(?:<[^()]*>)?\s*\(\s*(\[(?:'[^']*'|"[^"]*"|`[^`]*`|[^\]'"`])*\]|'[^']*'|"[^"]*"|`[^`]*`)/g
+
+// O Vite também importa por import.meta.glob, que o grafo não vê: em cada arquivo de web/,
+// os literais são resolvidos a partir da pasta dele (ou de web/, se começam com "/").
+function front() {
+  const imports = grafo('G8')
+  if (imports.status !== 0) return imports
+  const globs = JSON.parse(cruzamento.stdout)
+    .modules.map((m) => m.source)
+    .filter((arquivo) => /^web\/(?!node_modules\/|dist\/).*\.[cm]?[jt]sx?$/.test(arquivo))
+    .flatMap((arquivo) => {
+      const texto = readFileSync(join(raiz, arquivo), 'utf8')
+      return [...texto.matchAll(CHAMADAS_GLOB)].flatMap((chamada) =>
+        [...chamada[1].matchAll(/(['"`])(.*?)\1/g)]
+          .map((m) => m[2])
+          .filter((literal) => !literal.startsWith('!')) // "!" exclui arquivos, não importa
+          .map((literal) =>
+            literal.startsWith('/')
+              ? caminho(`.${literal}`, join(raiz, 'web'))
+              : caminho(literal, join(raiz, dirname(arquivo))),
+          )
+          .filter((alvo) => alvo.startsWith('api/'))
+          .map((alvo) => ({ arquivo, linha: linhaDe(texto, chamada.index), alvo })),
+      )
+    })
+  const linhas = globs.map((g) => `${g.arquivo}:${g.linha} import.meta.glob alcança ${g.alvo}`)
+  return {
+    status: imports.status,
+    saida: [imports.saida, ...linhas].join('\n'),
+    arquivos: [...imports.arquivos, ...globs.map((g) => g.arquivo)],
+  }
+}
+
 const etapas = [
   { id: 'G1', nome: 'G1 tipos (api)', rodar: () => tipos('api') },
   { id: 'G1', nome: 'G1 tipos (web)', rodar: () => tipos('web') },
@@ -149,7 +203,7 @@ const etapas = [
   { id: 'G5', nome: 'G5 ambiente só em config/', rodar: ambiente },
   { id: 'G6', nome: 'G6 serviços sem HTTP', rodar: () => grafo('G6') },
   { id: 'G7', nome: 'G7 openai só nas integrações', rodar: () => grafo('G7') },
-  { id: 'G8', nome: 'G8 front sem imports da API', rodar: () => grafo('G8') },
+  { id: 'G8', nome: 'G8 front sem imports da API', rodar: front },
   { id: 'G9', nome: 'G9 sem import circular', rodar: () => grafo('G9') },
   { id: 'G10', nome: 'G10 sem código morto (api)', rodar: () => semUso('api') },
   { id: 'G10', nome: 'G10 sem código morto (web)', rodar: () => semUso('web') },
