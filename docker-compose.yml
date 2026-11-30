@@ -6,7 +6,13 @@ services:
       POSTGRES_PASSWORD: balcao
       POSTGRES_DB: balcao
     ports:
-      - "5432:5432"
+      - "${DB_PORT:-5432}:5432"
+    healthcheck:
+      # Pela rede (-h): durante a inicialização do volume o servidor provisório só atende no socket local.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "balcao", "-d", "balcao"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
     volumes:
       - pgdata:/var/lib/postgresql/data
 
