@@ -25,7 +25,7 @@ docker compose up -d --wait   # Postgres na 5432 (DB_PORT troca a porta); retorn
 cd api && npm ci
 cp .env.example .env      # só na primeira vez; um .env antigo precisa ganhar WEB_ORIGIN
 npx prisma migrate deploy
-npm run seed              # a 2ª execução no mesmo banco falha (Unique constraint failed)
+npm run seed              # pode repetir: cria só conta (por e-mail) e chamado (por título do cliente) que faltam
 npm run dev               # API na porta 4000
 # outro terminal, na raiz: worker
 cd api && npm run worker
