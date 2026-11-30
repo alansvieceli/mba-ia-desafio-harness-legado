@@ -74,11 +74,15 @@ const LEITURAS_DE_AMBIENTE = {
   ],
 }
 
-// A única exceção é a pasta que define a regra: config/ na raiz de cada src.
-function ambiente() {
-  const achados = Object.entries(LEITURAS_DE_AMBIENTE).flatMap(([pasta, padroes]) =>
+// G11, também textual: host local seguido de número de porta, ou caminho em /tmp/, valem
+// para uma única cópia do projeto.
+const ENDERECOS_FIXOS = [/(?:localhost|127\.0\.0\.1|0\.0\.0\.0):\d{2,5}|\/tmp\//g]
+
+// Procura os padrões de cada pasta nos arquivos de código dela, menos os isentos.
+function varredura(padroesPorPasta, motivo, isento = () => false) {
+  const achados = Object.entries(padroesPorPasta).flatMap(([pasta, padroes]) =>
     readdirSync(join(raiz, pasta), { recursive: true })
-      .filter((nome) => /\.[cm]?[jt]sx?$/.test(nome) && !nome.startsWith('config/'))
+      .filter((nome) => /\.[cm]?[jt]sx?$/.test(nome) && !isento(nome))
       .flatMap((nome) => {
         const arquivo = `${pasta}/${nome}`
         const texto = readFileSync(join(raiz, arquivo), 'utf8')
@@ -89,10 +93,18 @@ function ambiente() {
   )
   return {
     status: achados.length > 0 ? 1 : 0,
-    saida: achados.map((a) => `${a.arquivo}:${a.linha} leitura de ambiente fora de config/`).join('\n'),
+    saida: achados.map((a) => `${a.arquivo}:${a.linha} ${motivo}`).join('\n'),
     arquivos: achados.map((a) => a.arquivo),
   }
 }
+
+// A única exceção da G5 é a pasta que define a regra: config/ na raiz de cada src.
+const ambiente = () =>
+  varredura(LEITURAS_DE_AMBIENTE, 'leitura de ambiente fora de config/', (nome) => nome.startsWith('config/'))
+
+// A G11 não tem exceção.
+const enderecos = () =>
+  varredura({ 'api/src': ENDERECOS_FIXOS, 'web/src': ENDERECOS_FIXOS }, 'endereço ou caminho fixo')
 
 // Arquivo, export (inclusive de tipo) e dependência sem uso; as entradas de cada pacote
 // estão no knip.json dele. Para export e dependência, a linha traz também o nome.
@@ -141,6 +153,8 @@ const etapas = [
   { id: 'G9', nome: 'G9 sem import circular', rodar: () => grafo('G9') },
   { id: 'G10', nome: 'G10 sem código morto (api)', rodar: () => semUso('api') },
   { id: 'G10', nome: 'G10 sem código morto (web)', rodar: () => semUso('web') },
+  { id: 'G11', nome: 'G11 sem endereço fixo', rodar: enderecos },
+  { id: 'G12', nome: 'G12 Prisma só nos repositórios', rodar: () => grafo('G12') },
 ]
 
 const pedidas = process.argv.slice(2)

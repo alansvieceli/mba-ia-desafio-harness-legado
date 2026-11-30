@@ -1,0 +1,8 @@
+diff --git a/api/src/jobs/limpeza.ts b/api/src/jobs/limpeza.ts
+new file mode 100644
+--- /dev/null
++++ b/api/src/jobs/limpeza.ts
+@@ -0,0 +1,3 @@
++import { PrismaClient } from '@prisma/client'
++
++export const clienteDaLimpeza = new PrismaClient()
