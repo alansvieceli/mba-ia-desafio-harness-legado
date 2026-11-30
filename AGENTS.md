@@ -18,28 +18,26 @@ O código atual viola essas regras (ex.: rotas importam repositórios): não cop
 - G8: nada em `web/` importa arquivo de `api/`, nem só o tipo.
 
 ## Como subir
-Requer Node 22+ e Docker com Compose. API, worker e front rodam cada um em um terminal, a partir da raiz.
+Requer Node `^22.13.0 || >=24`, Git e Docker com Compose. Na raiz do clone ou da worktree:
 
 ```bash
-docker compose up -d --wait   # Postgres na 5432 (DB_PORT troca a porta); retorna com o banco aceitando conexões
-cd api && npm ci
-cp .env.example .env      # só na primeira vez; um .env antigo precisa ganhar WEB_ORIGIN
-npx prisma migrate deploy
-npm run seed              # pode repetir: cria só conta (por e-mail) e chamado (por título do cliente) que faltam
-npm run dev               # API na porta 4000
-# outro terminal, na raiz: worker
-cd api && npm run worker
-# outro terminal, na raiz: front em http://localhost:5173
-cd web && npm ci && VITE_API_URL=http://localhost:4000 npm run dev   # a variável é obrigatória
+npm run up   # instala o que falta, migra, roda a seed e deixa banco, API, worker e front em segundo plano
 ```
 
-Ainda não há isolamento por cópia: os padrões são 5432, 4000, 5173 e anexos em `/tmp/balcao/uploads`.
-Com a 4000 ocupada, troque `PORT` em `api/.env` e informe `VITE_API_URL` ao front (e `API_URL` ao caixa-preta).
-Com a 5173 ocupada, acrescente `-- --port <porta livre>` ao `npm run dev` do front e use essa porta em `WEB_ORIGIN` (`api/.env`).
+Ele informa API, Front, Banco (com o projeto compose), Anexos e Logs; portas e anexos são de cada cópia.
+Pode repetir: processo vivo continua (reinicia se o endereço mudar); porta tomada por outro é trocada com aviso.
+Um `up` por vez na máquina: o segundo espera o primeiro terminar.
+`api/.env` é regravado a cada `up` a partir de `api/.env.example`: não guarde nada só nele.
+A seed cria só conta (por e-mail) e chamado (por título do cliente) que faltam.
+
+Ainda não há comando de derrubar. Para cada PID de `.dev/estado.json` (só se a máquina não reiniciou desde o `up`):
+`kill -TERM -- -<pid>`. O banco: `docker compose -p <projeto> down` (campo `projeto` do mesmo arquivo).
+API e worker não recarregam sozinhos: depois de editar o código de um deles, use o mesmo `kill` no PID dele
+(`processos.api.pid` ou `processos.worker.pid`) e rode `npm run up`.
 
 ## Testes
-- Unitários (sem banco): `npm test` em `api/`, depois do `npm ci`.
-- Caixa-preta, com seed, API e worker no ar, a partir da raiz: `cd blackbox && npm ci && API_URL=http://localhost:4000 npm test`.
+- Unitários (sem banco): `npm test` em `api/`, depois do `npm run up` ou de `npm ci`.
+- Caixa-preta, com a cópia no ar, na raiz: `cd blackbox && npm ci && API_URL=<API informada pelo up> npm test`.
 - A IA roda em modo fake por padrão (`AI_MODE=fake`), sem chave.
 
 ## Proibições

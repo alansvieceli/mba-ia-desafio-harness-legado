@@ -3,9 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "engines": {
-    "node": ">=22"
+    "node": "^22.13.0 || >=24"
   },
   "scripts": {
+    "up": "node scripts/dev.mjs up",
     "gates": "node scripts/gates.mjs"
   },
   "devDependencies": {
