@@ -1,10 +1,11 @@
-// Sobe o Balcão desta cópia do projeto: banco, migrations, seed, API, worker e front.
-// Uso: npm run up
+// Sobe ("up": banco, migrations, seed, API, worker e front) ou derruba ("down") o Balcão desta cópia.
+// Uso: npm run up | npm run down
 // Cada cópia (clone ou worktree) tem projeto compose, portas, banco e anexos próprios, anotados
-// em .dev/ (ignorado pelo Git). Rodar de novo reaproveita o que já está no ar.
+// em .dev/ (ignorado pelo Git). Subir de novo reaproveita o que já está no ar; derrubar preserva
+// o volume do banco e os anexos.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { uptime } from 'node:os'
 import { basename, join } from 'node:path'
@@ -21,8 +22,9 @@ function falhar(mensagem) {
   process.exit(1)
 }
 
-if (process.argv.slice(2).join(' ') !== 'up') {
-  console.error('Uso: node scripts/dev.mjs up')
+const comando = process.argv.slice(2).join(' ')
+if (comando !== 'up' && comando !== 'down') {
+  console.error('Uso: node scripts/dev.mjs up|down')
   process.exit(2)
 }
 
@@ -56,18 +58,18 @@ async function livre(porta) {
   return true
 }
 
-// Um "up" por vez na máquina: dois na mesma cópia disputariam a instalação e a seed, e dois em
-// cópias diferentes poderiam escolher a mesma porta livre. A trava é uma porta local, que o
-// sistema libera sozinho quando o processo termina, mesmo morto à força.
+// Um "up" ou "down" por vez na máquina: na mesma cópia eles disputariam a instalação, a seed e o
+// estado; em cópias diferentes, dois "up" poderiam escolher a mesma porta livre. A trava é uma
+// porta local, que o sistema libera sozinho quando o processo termina, mesmo morto à força.
 async function travar() {
   const limite = Date.now() + ESPERA_DA_TRAVA
   for (let tentativa = 0; ; tentativa++) {
     const { servidor, erro } = await escutar(PORTA_DA_TRAVA, '127.0.0.1')
     if (servidor) return servidor.unref()
     if (erro !== 'EADDRINUSE' || Date.now() > limite) {
-      falhar(`não consegui a trava na porta 127.0.0.1:${PORTA_DA_TRAVA} (${erro}); há outro "npm run up" parado?`)
+      falhar(`não consegui a trava na porta 127.0.0.1:${PORTA_DA_TRAVA} (${erro}); há outro "npm run up" ou "down" parado?`)
     }
-    if (tentativa === 0) console.log(`Aguardando outro "npm run up" terminar (porta ${PORTA_DA_TRAVA})...`)
+    if (tentativa === 0) console.log(`Aguardando outro "npm run up" ou "down" terminar (porta ${PORTA_DA_TRAVA})...`)
     await pausa(1000)
   }
 }
@@ -90,9 +92,68 @@ function sinalizar(grupo, sinal) {
   }
 }
 
-// ponytail: dentro da mesma inicialização, um grupo novo que reuse o número passa por vivo;
-// se isso aparecer, comparar também a hora de início do processo.
-const vivo = (servico) => Boolean(servico) && mesmoBoot(servico.boot) && sinalizar(servico.pid, 0)
+const temProc = existsSync('/proc/self/stat')
+
+// Campos de /proc/<pid>/stat a partir do 3º (estado, pai, grupo...). O 2º, nome do processo, pode
+// ter espaços: conta a partir do último ")".
+function statDe(pid) {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+  } catch {
+    return undefined
+  }
+}
+
+// Hora de início do processo, que denuncia um PID reaproveitado na mesma inicialização. No Linux
+// vem de /proc (22º campo); sem ele (macOS), do ps, com fuso e idioma fixos para o texto não variar.
+function inicioDe(pid) {
+  if (temProc) return statDe(pid)?.[19]
+  const env = { ...process.env, LC_ALL: 'C', TZ: 'UTC' }
+  const r = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { env, encoding: 'utf8' })
+  return r.stdout?.trim() || undefined
+}
+
+// Cada serviço iniciado recebe no ambiente uma marca única, que os filhos herdam.
+const MARCA = 'BALCAO_SUBIDA'
+
+function temMarca(pid, marca) {
+  try {
+    return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(`${MARCA}=${marca}`)
+  } catch {
+    return false
+  }
+}
+
+// Sem o líder, o grupo é desta cópia se todos os membros vivos têm a marca anotada. A leitura é
+// por /proc; sem ele (macOS), ou sem marca anotada, fica "incerto".
+function situacaoSemLider({ pid, marca }) {
+  if (!temProc || !marca) return 'incerto'
+  const membros = readdirSync('/proc').filter((nome) => {
+    if (!/^\d+$/.test(nome)) return false
+    const [estadoDoProcesso, , grupo] = statDe(nome) ?? []
+    return grupo === String(pid) && estadoDoProcesso !== 'Z'
+  })
+  if (membros.length === 0) return 'parado'
+  return membros.every((membro) => temMarca(membro, marca)) ? 'orfao' : 'incerto'
+}
+
+// Só grupo confirmado pode receber sinal: "nosso" (o líder está vivo e começou na hora anotada) ou
+// "orfao" (o líder saiu e o que sobrou tem a marca). "incerto" é o grupo vivo sem confirmação.
+function situacao(servico) {
+  if (!servico || !mesmoBoot(servico.boot) || !sinalizar(servico.pid, 0)) return 'parado'
+  const inicio = inicioDe(servico.pid)
+  if (!inicio) return situacaoSemLider(servico)
+  if (!servico.inicio) return 'incerto'
+  return inicio === servico.inicio ? 'nosso' : 'parado'
+}
+
+const vivo = (servico) => situacao(servico) === 'nosso'
+
+const pendencia = (nome, { pid }) =>
+  `não sinalizei o grupo de processos ${pid} (${nome}): não dá para confirmar que é desta cópia. ` +
+  `Confira com "ps -o pid,args -g ${pid}". Se for, encerre com "kill -TERM -- -${pid}"; ` +
+  `se não for, apague "${nome}" de ${arquivoDeEstado}. Depois repita o comando.`
 
 async function encerrar(grupo) {
   for (const sinal of ['SIGTERM', 'SIGKILL']) {
@@ -141,10 +202,22 @@ async function escolher(nome, anotada, base, emUso) {
   return porta
 }
 
+// Antes de subir: grupo não confirmado interrompe (iniciar por cima duplicaria o serviço e perderia
+// a entrada anotada); sobra de um líder que saiu é encerrada, o que libera a porta.
+async function conferir(nome, servico) {
+  const atual = situacao(servico)
+  if (atual === 'incerto') falhar(pendencia(nome, servico))
+  if (atual === 'orfao') {
+    console.log(`${nome}: o líder saiu; encerrando o que sobrou (grupo ${servico.pid})`)
+    await encerrar(servico.pid)
+  }
+}
+
 // Sobe o serviço, a menos que o anotado continue vivo com os mesmos argumentos e endereços.
 async function garantir(estado, { nome, pasta, args, env }) {
   const configuracao = JSON.stringify([args, env])
   const anterior = estado.processos[nome]
+  await conferir(nome, anterior)
   if (vivo(anterior)) {
     if (anterior.configuracao === configuracao) {
       console.log(`${nome}: já no ar (PID ${anterior.pid})`)
@@ -154,11 +227,12 @@ async function garantir(estado, { nome, pasta, args, env }) {
     await encerrar(anterior.pid)
   }
   const log = openSync(arquivoDeLog(nome), 'w')
-  const opcoes = { cwd: join(raiz, pasta), env: { ...process.env, ...env }, detached: true }
+  const marca = randomUUID()
+  const opcoes = { cwd: join(raiz, pasta), env: { ...process.env, ...env, [MARCA]: marca }, detached: true }
   const filho = spawn('npm', args, { ...opcoes, stdio: ['ignore', log, log] })
   filho.unref()
   closeSync(log)
-  estado.processos[nome] = { pid: filho.pid, boot, configuracao }
+  estado.processos[nome] = { pid: filho.pid, boot, inicio: inicioDe(filho.pid), marca, configuracao }
   gravar(estado)
   console.log(`${nome}: iniciado (PID ${filho.pid})`)
 }
@@ -178,10 +252,36 @@ async function responde(url) {
   return resposta?.status === 200
 }
 
+// Encerra os grupos desta cópia e remove o container do banco; sem "-v", o volume fica.
+async function derrubar() {
+  const estado = lerEstado()
+  const pendencias = []
+  for (const [nome, servico] of Object.entries(estado.processos)) {
+    const antes = situacao(servico)
+    if (antes === 'incerto') {
+      pendencias.push(pendencia(nome, servico))
+      continue
+    }
+    if (antes !== 'parado') {
+      await encerrar(servico.pid)
+      console.log(`${nome}: encerrado (PID ${servico.pid})`)
+    }
+    delete estado.processos[nome]
+    gravar(estado)
+  }
+  rodar('docker', ['compose', '-p', projeto, 'down'])
+  if (pendencias.length > 0) falhar(pendencias.join('\n'))
+  console.log(`\nBalcão desta cópia derrubado. Os dados seguem no volume do projeto compose ${projeto}.`)
+}
+
 await travar()
+if (comando === 'down') {
+  await derrubar()
+  process.exit(0)
+}
+const estado = lerEstado()
 mkdirSync(anexos, { recursive: true })
 mkdirSync(logs, { recursive: true })
-const estado = lerEstado()
 
 // "npm ci" apaga node_modules, que pode estar em uso: só roda se a instalação não terminou
 // (o npm grava .package-lock.json no fim).
@@ -191,6 +291,8 @@ for (const pasta of ['.', 'api', 'web']) {
 rodar('npm', ['run', 'db:generate'], { pasta: 'api' })
 
 const { portas: anotadas, processos } = estado
+// Antes das portas: a sobra de um serviço ainda ocuparia a dele.
+for (const [nome, servico] of Object.entries(processos)) await conferir(nome, servico)
 const portas = {
   banco: await escolher('banco', anotadas.banco, 5432, portaDoBancoNoAr()),
   api: await escolher('API', anotadas.api, 4000, vivo(processos.api) && anotadas.api),
