@@ -12,6 +12,7 @@ import {
   TicketDetail,
   uploadAttachment,
 } from '../api/tickets'
+import { API_URL } from '../config'
 import StatusBadge from '../components/StatusBadge'
 import { categoryLabels, formatBytes, formatDate, priorityLabels } from '../utils/format'
 import type { TicketCategory, TicketPriority, TriageStatus } from '../../../api/src/domain/ticket'
@@ -86,8 +87,7 @@ export default function TicketDetailPage() {
   }
 
   async function handleDownload(attachment: Attachment) {
-    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:4000'
-    const res = await fetch(`${apiUrl}/api/attachments/${attachment.id}/download`, {
+    const res = await fetch(`${API_URL}/api/attachments/${attachment.id}/download`, {
       headers: { Authorization: `Bearer ${getToken()}` },
     })
     if (!res.ok) {
