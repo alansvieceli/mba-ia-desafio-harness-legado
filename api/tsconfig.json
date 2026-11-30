@@ -10,5 +10,5 @@
     "outDir": "dist",
     "noEmit": true
   },
-  "include": ["src", "prisma", "test", "*.ts", "*.mts", "*.cts"]
+  "include": ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"]
 }
