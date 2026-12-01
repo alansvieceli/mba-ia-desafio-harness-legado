@@ -7,6 +7,11 @@ const schema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535),
   WEB_ORIGIN: z.string().min(1),
   UPLOAD_DIR: z.string().min(1),
+  // Pausa do worker entre varreduras; ausente ou vazio vale o padrão.
+  TRIAGE_INTERVAL_MS: z
+    .string()
+    .optional()
+    .transform((value) => Number(value || 2000)),
 })
 
 export const env = schema.parse(process.env)

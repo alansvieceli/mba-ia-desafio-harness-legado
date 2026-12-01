@@ -23,6 +23,10 @@ export function serializeUser(user: any) {
 export class AuthService {
   constructor(private users: UserRepository) {}
 
+  findById(id: string) {
+    return this.users.findById(id)
+  }
+
   async register(input: z.infer<typeof registerSchema>) {
     const existing = await this.users.findByEmail(input.email)
     if (existing) throw new EmailTakenError('E-mail já cadastrado')

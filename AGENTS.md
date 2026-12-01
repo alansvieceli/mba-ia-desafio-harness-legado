@@ -4,13 +4,14 @@ Central de chamados: API (Express + Prisma + Postgres), worker de triagem e fron
 
 ## Estrutura
 - `api/src/main.ts`: entrada da API. `api/src/jobs/triage-worker.ts`: entrada do worker (processo separado).
+- `api/src/composition.ts`: cria os serviços da API com os repositórios; `main.ts` entrega os serviços a `createApp`.
 - `api/src/http/` (app, rotas, middlewares, erros), `api/src/services/` (regras de negócio), `api/src/repositories/` (banco).
 - `api/src/integrations/` (cliente de IA), `api/src/config/` (configuração), `api/src/domain/` (tipos e erro de domínio), `api/src/utils/`.
 - `api/prisma/` (schema, migrations, seed). Testes unitários ao lado do código; os de integração em `api/test/integration/`.
 - `web/src/` (front, entrada em `web/src/main.tsx`). `blackbox/`: testes da API por fora. `kit-gates/`: kit que testa gates.
 
 ## Regras de camada
-O código atual viola essas regras (ex.: rotas importam repositórios): não copie o padrão. Confira com `npm run gates` na raiz, após `npm ci` na raiz, em `api/` e em `web/` (hoje falha).
+O código atual viola essas regras (ex.: uma rota importa `openai` e lê `process.env`): não copie o padrão. Confira com `npm run gates` na raiz, após `npm ci` na raiz, em `api/` e em `web/` (hoje falha).
 - G4: `api/src/http/` não importa `@prisma/client` nem `api/src/repositories/`.
 - G5: `process.env` só em `api/src/config/`; `import.meta.env` só em `web/src/config/`.
 - G6: `api/src/services/` não importa `express`, `multer` nem `api/src/http/`, nem só o tipo.

@@ -57,6 +57,27 @@ export class PrismaTicketRepository implements TicketRepository {
   update(id: string, data: TicketUpdate) {
     return prisma.ticket.update({ where: { id }, data })
   }
+
+  findPendingTriage(limit: number) {
+    return prisma.ticket.findMany({
+      where: { triageStatus: 'pending' },
+      orderBy: { createdAt: 'asc' },
+      take: limit,
+    })
+  }
+
+  async countByGroup() {
+    const [status, category, priority] = await Promise.all([
+      prisma.ticket.groupBy({ by: ['status'], _count: { _all: true } }),
+      prisma.ticket.groupBy({ by: ['category'], _count: { _all: true } }),
+      prisma.ticket.groupBy({ by: ['priority'], _count: { _all: true } }),
+    ])
+    return {
+      status: status.map((row) => ({ value: row.status, count: row._count._all })),
+      category: category.map((row) => ({ value: row.category, count: row._count._all })),
+      priority: priority.map((row) => ({ value: row.priority, count: row._count._all })),
+    }
+  }
 }
 
 export const ticketRepository = new PrismaTicketRepository()
