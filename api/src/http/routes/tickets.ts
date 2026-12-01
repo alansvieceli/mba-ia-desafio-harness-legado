@@ -11,7 +11,7 @@ import { Reply, Ticket } from '../../domain/ticket'
 
 const upload = multer({ storage: multer.memoryStorage() })
 
-export function toTicketJson(t: Ticket) {
+function toTicketJson(t: Ticket) {
   return {
     id: t.id,
     title: t.title,
