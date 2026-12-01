@@ -1,9 +1,9 @@
 import { Router } from 'express'
 import { asyncHandler } from '../errors'
-import { requireAuth, requireRole } from '../middlewares/auth'
+import { Auth, requireRole } from '../middlewares/auth'
 import { StatsService } from '../../services/stats-service'
 
-export default function statsRoutes(statsService: StatsService) {
+export default function statsRoutes(statsService: StatsService, { requireAuth }: Auth) {
   const router = Router()
 
   router.get(

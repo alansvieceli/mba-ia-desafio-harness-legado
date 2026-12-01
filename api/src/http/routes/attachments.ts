@@ -1,9 +1,9 @@
 import { Router } from 'express'
 import { asyncHandler } from '../errors'
-import { requireAuth } from '../middlewares/auth'
+import { Auth } from '../middlewares/auth'
 import { AttachmentService } from '../../services/attachment-service'
 
-export default function attachmentRoutes(attachmentService: AttachmentService) {
+export default function attachmentRoutes(attachmentService: AttachmentService, { requireAuth }: Auth) {
   const router = Router()
 
   router.get(

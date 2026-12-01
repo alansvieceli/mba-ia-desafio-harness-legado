@@ -1,5 +1,16 @@
-import { describe, expect, it } from 'vitest'
-import { classifyFake, classifyTicket, suggestReplyFake } from './ai-client'
+import { describe, expect, it, vi } from 'vitest'
+import { classifyFake, createAiClient, suggestReplyFake } from './ai-client'
+
+const openai = vi.hoisted(() => ({ options: vi.fn(), create: vi.fn() }))
+
+vi.mock('openai', () => ({
+  default: class {
+    chat = { completions: { create: openai.create } }
+    constructor(options: unknown) {
+      openai.options(options)
+    }
+  },
+}))
 
 describe('classifyFake', () => {
   it('classifica cobrança como billing', () => {
@@ -56,10 +67,21 @@ describe('classifyFake', () => {
   })
 })
 
-describe('classifyTicket', () => {
-  it('usa o fake por padrão', async () => {
-    const result = await classifyTicket({ title: 'Reembolso', description: 'Quero o reembolso da compra' })
-    expect(result.category).toBe('billing')
+describe('createAiClient', () => {
+  const input = { customerName: 'Maria', title: 'Reembolso', description: 'Quero o reembolso da compra' }
+
+  it('no modo fake não cria o cliente openai', async () => {
+    const ai = createAiClient({ mode: 'fake' })
+    expect((await ai.classifyTicket(input)).category).toBe('billing')
+    expect(await ai.suggestReply(input)).toBe(suggestReplyFake(input))
+    expect(openai.options).not.toHaveBeenCalled()
+  })
+
+  it('no modo openai usa a chave recebida', async () => {
+    openai.create.mockResolvedValueOnce({ choices: [{ message: { content: 'Olá!' } }] })
+    const ai = createAiClient({ mode: 'openai', apiKey: 'chave-de-teste' })
+    expect(await ai.suggestReply(input)).toBe('Olá!')
+    expect(openai.options).toHaveBeenCalledWith({ apiKey: 'chave-de-teste' })
   })
 })
 

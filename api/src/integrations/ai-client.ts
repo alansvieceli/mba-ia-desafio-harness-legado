@@ -47,12 +47,8 @@ export function suggestReplyFake(input: { customerName: string; title: string })
   return `Olá, ${input.customerName}! Recebemos o seu chamado "${input.title}" e a nossa equipe já está analisando.`
 }
 
-function openaiClient() {
-  return new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
-}
-
-async function classifyWithOpenAI(ticket: TicketInput): Promise<Classification> {
-  const completion = await openaiClient().chat.completions.create({
+async function classifyWithOpenAI(openai: OpenAI, ticket: TicketInput): Promise<Classification> {
+  const completion = await openai.chat.completions.create({
     model: MODEL,
     response_format: { type: 'json_object' },
     messages: [
@@ -72,23 +68,36 @@ async function classifyWithOpenAI(ticket: TicketInput): Promise<Classification> 
   return { category: data.category, priority: data.priority }
 }
 
-export async function classifyTicket(ticket: TicketInput): Promise<Classification> {
-  if (process.env.AI_MODE === 'openai') {
-    return classifyWithOpenAI(ticket)
-  }
-  return classifyFake(ticket)
-}
+export type AiClient = ReturnType<typeof createAiClient>
 
-export async function suggestReply(input: { customerName: string; title: string; description: string }) {
-  if (process.env.AI_MODE === 'openai') {
-    const completion = await openaiClient().chat.completions.create({
-      model: MODEL,
-      messages: [
-        { role: 'system', content: 'Você é um atendente de suporte educado. Escreva uma resposta curta em português.' },
-        { role: 'user', content: `Cliente: ${input.customerName}\nTítulo: ${input.title}\n\n${input.description}` },
-      ],
-    })
-    return completion.choices[0].message.content || ''
+// Só o modo "openai" chama a IA real; qualquer outro valor usa o fake, que não precisa de chave.
+export function createAiClient({ mode, apiKey }: { mode: string; apiKey?: string }) {
+  // Criado a cada chamada: sem chave, o erro aparece na chamada à IA e não derruba a subida.
+  const openaiClient = () => new OpenAI({ apiKey })
+
+  return {
+    async classifyTicket(ticket: TicketInput): Promise<Classification> {
+      if (mode === 'openai') {
+        return classifyWithOpenAI(openaiClient(), ticket)
+      }
+      return classifyFake(ticket)
+    },
+
+    async suggestReply(input: { customerName: string; title: string; description: string }) {
+      if (mode === 'openai') {
+        const completion = await openaiClient().chat.completions.create({
+          model: MODEL,
+          messages: [
+            {
+              role: 'system',
+              content: 'Você é um atendente de suporte. Escreva uma resposta curta e educada, em português, para o chamado.',
+            },
+            { role: 'user', content: `Cliente: ${input.customerName}\nTítulo: ${input.title}\n\n${input.description}` },
+          ],
+        })
+        return completion.choices[0].message.content
+      }
+      return suggestReplyFake(input)
+    },
   }
-  return suggestReplyFake(input)
 }

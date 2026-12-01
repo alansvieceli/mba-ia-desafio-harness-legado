@@ -1,15 +1,16 @@
 import { env } from '../config/env'
-import { classifyTicket } from '../integrations/ai-client'
+import { createAiClient } from '../integrations/ai-client'
 import { ticketRepository } from '../repositories/ticket-repository'
 
 const interval = env.TRIAGE_INTERVAL_MS
+const aiClient = createAiClient({ mode: env.AI_MODE, apiKey: env.OPENAI_API_KEY })
 
 async function runOnce() {
   const tickets = await ticketRepository.findPendingTriage(10)
 
   for (const ticket of tickets) {
     try {
-      const result = await classifyTicket(ticket)
+      const result = await aiClient.classifyTicket(ticket)
       await ticketRepository.update(ticket.id, {
         category: result.category,
         priority: result.priority,

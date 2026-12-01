@@ -1,10 +1,10 @@
 import { Router } from 'express'
 import { asyncHandler } from '../errors'
-import { requireAuth, signToken } from '../middlewares/auth'
+import { Auth } from '../middlewares/auth'
 import { AuthService, EmailTakenError, InvalidCredentialsError, loginSchema, registerSchema, serializeUser } from '../../services/auth-service'
 import { AppError } from '../../domain/errors'
 
-export default function authRoutes(authService: AuthService) {
+export default function authRoutes(authService: AuthService, { requireAuth, signToken }: Auth) {
   const router = Router()
 
   router.post(
