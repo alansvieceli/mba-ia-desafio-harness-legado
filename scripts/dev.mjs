@@ -288,6 +288,8 @@ mkdirSync(logs, { recursive: true })
 for (const pasta of ['.', 'api', 'web']) {
   if (!existsSync(join(raiz, pasta, 'node_modules', '.package-lock.json'))) rodar('npm', ['ci'], { pasta })
 }
+// O hook de commit (tipos e lint) vale para a cópia depois de qualquer subida.
+rodar('git', ['config', 'core.hooksPath', '.githooks'])
 rodar('npm', ['run', 'db:generate'], { pasta: 'api' })
 
 const { portas: anotadas, processos } = estado

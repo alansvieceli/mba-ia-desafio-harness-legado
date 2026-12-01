@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# G1 tipos (tsc --noEmit) e G2 lint (eslint --max-warnings 0)
+exec node scripts/gates.mjs G1 G2
