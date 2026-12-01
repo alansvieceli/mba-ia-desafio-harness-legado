@@ -5,7 +5,7 @@ Central de chamados: API (Express + Prisma + Postgres), worker de triagem e fron
 ## Estrutura
 - `api/src/main.ts`: entrada da API. `api/src/jobs/triage-worker.ts`: entrada do worker (processo separado).
 - `api/src/http/` (app, rotas, middlewares, erros), `api/src/services/` (regras de negócio), `api/src/repositories/` (banco).
-- `api/src/integrations/` (cliente de IA), `api/src/config/` (configuração), `api/src/domain/` (tipos), `api/src/utils/`.
+- `api/src/integrations/` (cliente de IA), `api/src/config/` (configuração), `api/src/domain/` (tipos e erro de domínio), `api/src/utils/`.
 - `api/prisma/` (schema, migrations, seed). Testes unitários ao lado do código; os de integração em `api/test/integration/`.
 - `web/src/` (front, entrada em `web/src/main.tsx`). `blackbox/`: testes da API por fora. `kit-gates/`: kit que testa gates.
 

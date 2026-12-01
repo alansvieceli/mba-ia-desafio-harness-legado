@@ -98,7 +98,7 @@ router.post(
   '/:id/attachments',
   upload.single('file'),
   asyncHandler(async (req, res) => {
-    const attachment = await attachmentService.upload(req, req.params.id)
+    const attachment = await attachmentService.upload(req.user, req.params.id, req.file)
     res.status(201).json(attachment)
   }),
 )

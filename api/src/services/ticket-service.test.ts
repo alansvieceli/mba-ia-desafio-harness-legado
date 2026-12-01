@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { TicketService, formatTicketRef } from './ticket-service'
-import { HttpError } from '../http/errors'
+import { AppError } from '../domain/errors'
 import { CurrentUser, Ticket } from '../domain/ticket'
 import { TicketFilter, TicketRepository, TicketUpdate } from '../repositories/ticket-repository'
 import { ReplyRepository } from '../repositories/reply-repository'
@@ -71,7 +71,7 @@ const admin: CurrentUser = { id: 'adm', role: 'admin' }
 
 async function expectHttpError(promise: Promise<unknown>, status: number, code: string) {
   const err: any = await promise.catch((e) => e)
-  expect(err).toBeInstanceOf(HttpError)
+  expect(err).toBeInstanceOf(AppError)
   expect(err.status).toBe(status)
   expect(err.code).toBe(code)
 }
