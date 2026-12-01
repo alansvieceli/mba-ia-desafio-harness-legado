@@ -11,7 +11,7 @@ Central de chamados: API (Express + Prisma + Postgres), worker de triagem e fron
 - `web/src/` (front, entrada em `web/src/main.tsx`). `blackbox/`: testes da API por fora. `kit-gates/`: kit que testa gates.
 
 ## Regras de camada
-O código atual viola essas regras (ex.: o front importa tipos de `api/`): não copie o padrão. Confira com `npm run gates` na raiz, após `npm ci` na raiz, em `api/` e em `web/` (hoje falha).
+Ainda há violações de lint (G2) e código sem uso (G10): não copie. Confira com `npm run gates` na raiz, após `npm ci` na raiz, em `api/` e em `web/` (hoje falha).
 - G4: `api/src/http/` não importa `@prisma/client` nem `api/src/repositories/`.
 - G5: `process.env` só em `api/src/config/`; `import.meta.env` só em `web/src/config/`.
 - G6: `api/src/services/` não importa `express`, `multer` nem `api/src/http/`, nem só o tipo.

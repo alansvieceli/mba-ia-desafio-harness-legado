@@ -1,4 +1,4 @@
-import { PrismaTicketRepository } from '../repositories/ticket-repository'
+import type { PrismaTicketRepository } from '../repositories/ticket-repository'
 
 export class StatsService {
   constructor(private tickets: Pick<PrismaTicketRepository, 'countByGroup'>) {}

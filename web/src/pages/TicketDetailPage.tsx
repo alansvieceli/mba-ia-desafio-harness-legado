@@ -9,13 +9,15 @@ import {
   getTicket,
   resolveTicket,
   suggestReply,
+  TicketCategory,
   TicketDetail,
+  TicketPriority,
+  TriageStatus,
   uploadAttachment,
 } from '../api/tickets'
 import { API_URL } from '../config'
 import StatusBadge from '../components/StatusBadge'
 import { categoryLabels, formatBytes, formatDate, priorityLabels } from '../utils/format'
-import type { TicketCategory, TicketPriority, TriageStatus } from '../../../api/src/domain/ticket'
 
 function triageText(triageStatus: TriageStatus, category: TicketCategory | null, priority: TicketPriority | null) {
   if (triageStatus === 'pending') return 'Em triagem'
