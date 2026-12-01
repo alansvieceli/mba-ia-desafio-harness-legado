@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { formatTicketRef } from './notification-service'
 import { TicketService } from './ticket-service'
 import { AppError } from '../domain/errors'
-import { CurrentUser, Ticket } from '../domain/ticket'
+import { CurrentUser, Reply, Ticket } from '../domain/ticket'
 import { TicketFilter, TicketRepository, TicketUpdate } from '../repositories/ticket-repository'
 import { ReplyRepository } from '../repositories/reply-repository'
 
@@ -55,10 +55,11 @@ class FakeTicketRepository implements TicketRepository {
 }
 
 class FakeReplyRepository implements ReplyRepository {
-  items: any[] = []
+  items: Reply[] = []
 
   async create(data: { ticketId: string; authorId: string; body: string }) {
-    const reply = { id: `reply-${this.items.length + 1}`, ...data, createdAt: new Date() }
+    const author: Reply['author'] = { id: data.authorId, name: 'Autor', role: 'customer' }
+    const reply = { id: `reply-${this.items.length + 1}`, ...data, createdAt: new Date(), author }
     this.items.push(reply)
     return reply
   }
@@ -71,10 +72,9 @@ const otherAgent: CurrentUser = { id: 'a2', role: 'agent' }
 const admin: CurrentUser = { id: 'adm', role: 'admin' }
 
 async function expectAppError(promise: Promise<unknown>, status: number, code: string) {
-  const err: any = await promise.catch((e) => e)
+  const err = await promise.catch((e: unknown) => e)
   expect(err).toBeInstanceOf(AppError)
-  expect(err.status).toBe(status)
-  expect(err.code).toBe(code)
+  expect(err).toMatchObject({ status, code })
 }
 
 describe('TicketService', () => {

@@ -7,10 +7,11 @@ import { AttachmentService } from '../../services/attachment-service'
 import { AuthService } from '../../services/auth-service'
 import { TicketService } from '../../services/ticket-service'
 import { AppError } from '../../domain/errors'
+import { Reply, Ticket } from '../../domain/ticket'
 
 const upload = multer({ storage: multer.memoryStorage() })
 
-export function toTicketJson(t: any) {
+export function toTicketJson(t: Ticket) {
   return {
     id: t.id,
     title: t.title,
@@ -26,7 +27,7 @@ export function toTicketJson(t: any) {
   }
 }
 
-function toReplyJson(r: any) {
+function toReplyJson(r: Reply) {
   return {
     id: r.id,
     ticketId: r.ticketId,
@@ -51,7 +52,8 @@ export default function ticketRoutes(
   router.get(
     '/',
     asyncHandler(async (req, res) => {
-      const result = await ticketService.list(req.user, req.query)
+      // A query vai como chegou: o tipo não é conferido aqui.
+      const result = await ticketService.list(req.user, req.query as { status?: string; page?: string })
       res.json({ ...result, items: result.items.map(toTicketJson) })
     }),
   )
@@ -67,7 +69,8 @@ export default function ticketRoutes(
   router.get(
     '/:id',
     asyncHandler(async (req, res) => {
-      const ticket = await ticketService.getDetails(req.user, req.params.id)
+      // getDetails responde 404 antes se o chamado não existe.
+      const ticket = (await ticketService.getDetails(req.user, req.params.id))!
       res.json({
         ...toTicketJson(ticket),
         replies: ticket.replies.map(toReplyJson),

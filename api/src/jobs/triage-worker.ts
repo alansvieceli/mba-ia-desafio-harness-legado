@@ -17,8 +17,8 @@ async function runOnce() {
         triageStatus: 'done',
       })
       console.log(`chamado ${ticket.id} triado: ${result.category}/${result.priority}`)
-    } catch (err: any) {
-      console.log(`falha na triagem do chamado ${ticket.id}: ${err.message}`)
+    } catch (err) {
+      console.log(`falha na triagem do chamado ${ticket.id}: ${(err as Error).message}`)
       await ticketRepository.update(ticket.id, { triageStatus: 'failed' })
     }
   }

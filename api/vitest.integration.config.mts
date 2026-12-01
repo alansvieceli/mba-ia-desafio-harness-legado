@@ -2,7 +2,9 @@ import { defineConfig } from 'vitest/config'
 
 try {
   process.loadEnvFile('.env')
-} catch {}
+} catch {
+  // Sem .env, DATABASE_URL_TEST vem do ambiente do processo.
+}
 
 export default defineConfig({
   test: {

@@ -4,12 +4,13 @@ import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { AppError } from '../domain/errors'
 import { CurrentUser } from '../domain/ticket'
+import { NewAttachment } from '../repositories/attachment-repository'
 import { AttachmentService } from './attachment-service'
 import { TicketService } from './ticket-service'
 
-function fakeTicketService(ticket: any) {
+function fakeTicketService(ticket: { id: string; customerId: string }) {
   return {
-    getById: async (user: any, id: string) => {
+    getById: async (user: CurrentUser, id: string) => {
       if (id !== ticket.id || (user.role === 'customer' && user.id !== ticket.customerId)) {
         throw new AppError(404, 'not_found', 'Chamado não encontrado')
       }
@@ -19,7 +20,7 @@ function fakeTicketService(ticket: any) {
 }
 
 const fakeAttachments = {
-  create: async (data: any) => ({ id: 'att1', createdAt: new Date(), ...data }),
+  create: async (data: NewAttachment) => ({ id: 'att1', createdAt: new Date(), ...data }),
   findById: async () => null,
 }
 

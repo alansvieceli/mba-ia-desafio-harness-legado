@@ -1,7 +1,8 @@
 import { prisma } from './prisma'
+import { Reply } from '../domain/ticket'
 
 export interface ReplyRepository {
-  create(data: { ticketId: string; authorId: string; body: string }): Promise<any>
+  create(data: { ticketId: string; authorId: string; body: string }): Promise<Reply>
 }
 
 export class PrismaReplyRepository implements ReplyRepository {
