@@ -55,4 +55,4 @@ API e worker não recarregam sozinhos: depois de editar o código de um deles, r
 `admin@balcao.dev` / `Admin@123` (admin), `agente@balcao.dev` / `Agente@123` (atendente), `cliente@balcao.dev` / `Cliente@123` (cliente).
 
 ## Onde está o detalhe
-`README.md` (como rodar, contas, gates com ferramenta e limitações, decisões, incidentes), `ENUNCIADO.md` (invariantes G1 a G10), `scripts/exemplos/`.
+`README.md` (como rodar, contas, gates com ferramenta e limitações, decisões, incidentes), `docs/incidentes.md` (erros de agentes e a mudança de harness de cada um), `ENUNCIADO.md` (invariantes G1 a G10), `scripts/exemplos/`.
